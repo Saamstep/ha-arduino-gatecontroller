@@ -30,10 +30,31 @@ EthernetClient client;
 HADevice device(mac, sizeof(mac));
 HAMqtt mqtt(client, device);
 HAButton gateButton("gate_trigger");
+HASensor logSensor("gate_log");   // mirrors log messages into Home Assistant
 
 bool pulseActive = false;
 unsigned long pulseStartedAt = 0;
 unsigned long mqttConnectedAt = 0;
+uint8_t mqttConnectCount = 0;
+
+#define LOG_MAX_LEN 64
+
+// Log to serial and, when connected, to the "Log" sensor in Home Assistant.
+// Messages from before the MQTT connection (boot, DHCP errors) only reach
+// serial; the first message HA sees after a boot is "Online after restart".
+void logMsg(const char* msg) {
+    Serial.println(msg);
+    if (mqtt.isConnected()) {
+        logSensor.setValue(msg);
+    }
+}
+
+void logMsg(const __FlashStringHelper* msg) {
+    char buf[LOG_MAX_LEN];
+    strncpy_P(buf, (const char*)msg, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+    logMsg(buf);
+}
 
 void setOutput(bool active) {
     digitalWrite(OUTPUT_PIN, active ? OUTPUT_ACTIVE : OUTPUT_IDLE);
@@ -43,14 +64,14 @@ void onGateButton(HAButton* sender) {
     // The library fires this for ANY message on the command topic (it doesn't
     // check the payload), including a retained one replayed on reconnect.
     if (millis() - mqttConnectedAt < STARTUP_IGNORE_MS) {
-        Serial.println(F("Press ignored: received right after MQTT connect (stale/retained?)"));
+        logMsg(F("Press ignored: stale command right after MQTT connect"));
         return;
     }
     if (pulseActive) {
-        Serial.println(F("Press ignored: pulse already running"));
+        logMsg(F("Press ignored: pulse already running"));
         return;
     }
-    Serial.println(F("Gate button pressed: output ON"));
+    logMsg(F("Gate button pressed: relay ON"));
     pulseActive = true;
     pulseStartedAt = millis();
     setOutput(true);
@@ -58,11 +79,24 @@ void onGateButton(HAButton* sender) {
 
 void onMqttConnected() {
     mqttConnectedAt = millis();
-    Serial.println(F("MQTT connected"));
+    if (mqttConnectCount < 255) mqttConnectCount++;
+
+    // Built by hand: snprintf would cost ~2 KB of flash on the UNO
+    char buf[LOG_MAX_LEN];
+    strcpy_P(buf, mqttConnectCount == 1
+                      ? PSTR("Online after restart, IP ")
+                      : PSTR("Reconnected to MQTT, IP "));
+    IPAddress ip = Ethernet.localIP();
+    for (uint8_t i = 0; i < 4; i++) {
+        if (i) strcat(buf, ".");
+        utoa(ip[i], buf + strlen(buf), 10);
+    }
+    logMsg(buf);
 }
 
 void onMqttDisconnected() {
-    Serial.println(F("MQTT disconnected"));
+    // Can't reach HA while disconnected; the next "Reconnected" entry shows it.
+    logMsg(F("MQTT disconnected"));
 }
 
 void setup() {
@@ -99,14 +133,19 @@ void setup() {
     device.setName("Gate Controller");
     device.setManufacturer("DIY");
     device.setModel("Arduino UNO + Ethernet Shield 2");
-    device.setSoftwareVersion("0.1.0");
+    device.setSoftwareVersion("1.2.0");
     // Lets HA mark the button unavailable when the Arduino drops off
     device.enableSharedAvailability();
     device.enableLastWill();
 
-    gateButton.setName("Gate");
+    gateButton.setName("Click Gate");
     gateButton.setIcon("mdi:gate");
     gateButton.onCommand(onGateButton);
+
+    logSensor.setName("Log");
+    logSensor.setIcon("mdi:text-box-outline");
+    // Record every message in HA history, even if it repeats the previous one
+    logSensor.setForceUpdate(true);
 
     mqtt.onConnected(onMqttConnected);
     mqtt.onDisconnected(onMqttDisconnected);
@@ -127,6 +166,6 @@ void loop() {
     if (pulseActive && millis() - pulseStartedAt >= PULSE_MS) {
         setOutput(false);
         pulseActive = false;
-        Serial.println(F("Pulse done: output OFF"));
+        logMsg(F("Pulse done: relay OFF"));
     }
 }

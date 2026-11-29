@@ -55,9 +55,23 @@ make monitor
 
 To use a different port, run `make upload PORT=/dev/cu.usbmodemXXXX`.
 
-On boot, the serial monitor (115200 baud) prints the IP address and `MQTT connected`. In HA, a **Gate Controller** device appears with a **Gate** button. Pressing it switches the output on for 3 seconds.
+In HA, a **Gate Controller** device appears with a **Click Gate** button and a **Log** sensor. Pressing the button switches the output on for 3 seconds.
 
-The device has availability enabled. If the Arduino loses power or network, the button shows as *unavailable* in HA.
+The device has availability enabled. If the Arduino loses power or network, its entities show as *unavailable* in HA.
+
+### Logs in Home Assistant
+
+The board runs from a USB power brick with no serial monitor attached, so its log messages are also sent to Home Assistant. The **Log** sensor's state is the latest message. Open the sensor and look at its history (or the Logbook) to see past messages with timestamps:
+
+| Message | Meaning |
+|---|---|
+| `Online after restart, IP x.x.x.x` | Board booted: power-up, reset, firmware update or watchdog reset |
+| `Reconnected to MQTT, IP x.x.x.x` | MQTT dropped and came back without a reboot |
+| `Gate button pressed: relay ON` / `Pulse done: relay OFF` | A normal press |
+| `Press ignored: pulse already running` | Pressed again during the 3 s pulse |
+| `Press ignored: stale command right after MQTT connect` | Startup guard dropped a replayed command (see Reboot safety) |
+
+Messages from before the MQTT connection (DHCP errors, "Ethernet cable not connected") can't reach HA, so they only appear on serial (`make monitor`, 115200 baud). The sensor's history also shows gaps as *unavailable* while the board is offline.
 
 ## Phase 2: Relay
 
@@ -82,10 +96,10 @@ A power cut, reset or firmware upload must never move the gate. These are the wa
 
 3. **Frozen firmware (watchdog).** If `loop()` stops running for 8 seconds, the hardware watchdog resets the board. A reset releases pin 5, so a hang in the middle of a pulse can't hold the gate contact closed. The longest blocking calls are kept inside that window: DHCP renewal is capped at about 6 s in the sketch, and `make compile` sets the MQTT reply timeout to 4 s with `-DMQTT_SOCKET_TIMEOUT=4`. If you build in the Arduino IDE instead, that flag isn't applied. A broker that accepts the connection but never replies could then cause a reset. That's safe, it just restarts the board.
 
-To tell which one you're seeing, watch `make monitor` while you reset the board:
+To tell which one you're seeing, reset the board and watch the **Log** sensor (or `make monitor`):
 
-- If the relay clicks *before* `MQTT connected` prints, it's the hardware one (#1).
-- If you see `Press ignored: received right after MQTT connect`, a stale message was caught (#2). Find and clear it:
+- If the relay clicks *before* `Online after restart` appears, it's the hardware one (#1).
+- If you see `Press ignored: stale command right after MQTT connect`, a stale message was caught (#2). Find and clear it:
 
 ```bash
 mosquitto_sub -h <broker-ip> -u gate -P <password> -t 'aha/#' -v --retained-only
