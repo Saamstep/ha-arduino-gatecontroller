@@ -7,8 +7,11 @@ When you press the button, the relay turns on for 3 seconds and then off again. 
 ## Setup
 
 ### Hardware
+
 Arduino UNO
+
 Ethernet Shield - https://store.arduino.cc/products/arduino-ethernet-shield-2
+
 Relay Module - https://a.co/d/03Yffh9B
 
 ### Wiring
