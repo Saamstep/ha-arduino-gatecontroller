@@ -4,20 +4,23 @@ Arduino UNO + Ethernet Shield 2 that shows up in Home Assistant as a **button** 
 
 When you press the button, the relay turns on for 3 seconds and then off again. The relay module is in low-level trigger mode, so pin 5 sits HIGH (off) and goes LOW (on) during the pulse. While a pulse is running, more presses are ignored.
 
-## Phase 1: LED test (done)
-
-> With the current active-LOW settings, wire a test LED the other way round: 5V → 220 Ω → LED anode, and LED cathode → pin 5. Then the LED lights while the relay would be on. The table below is the original active-HIGH wiring.
+## Setup
 
 ### Wiring
 
-| From | To |
+Stack the Ethernet Shield 2 on the UNO and plug in the network cable. Then connect relay channel 1:
+
+| Relay module | UNO |
 |---|---|
-| UNO pin 5 | LED anode (long leg) |
-| LED cathode | 220 Ω resistor, then GND |
+| VCC | 5V |
+| GND | GND |
+| IN1 | pin 5 |
 
-Stack the Ethernet Shield 2 on the UNO and plug in the network cable.
+- Leave the VCC–JD_VCC jumper on.
+- This build is set up for the module in **low-level trigger** mode (`OUTPUT_ACTIVE LOW`, `OUTPUT_IDLE HIGH` in `config.h`). If you switch the module to high-level trigger, swap those two values.
+- Wire the gate opener's push-button input to relay 1 **COM** and **NO**.
 
-> You can't use the on-board LED (pin 13): the Ethernet shield uses pin 13 as the SPI clock. The shield also uses pins 4, 10, 11, 12 and 13, so pin 5 is free.
+> The Ethernet shield uses pins 4, 10, 11, 12 and 13, so pin 5 is free for the relay.
 
 ### Home Assistant setup
 
@@ -55,7 +58,7 @@ make monitor
 
 To use a different port, run `make upload PORT=/dev/cu.usbmodemXXXX`.
 
-In HA, a **Gate Controller** device appears with a **Click Gate** button and a **Log** sensor. Pressing the button switches the output on for 3 seconds.
+In HA, a **Gate Controller** device appears with a **Click Gate** button and a **Log** sensor. Pressing the button switches the relay on for 3 seconds.
 
 The device has availability enabled. If the Arduino loses power or network, its entities show as *unavailable* in HA.
 
@@ -72,20 +75,6 @@ The board runs from a USB power brick with no serial monitor attached, so its lo
 | `Press ignored: stale command right after MQTT connect` | Startup guard dropped a replayed command (see Reboot safety) |
 
 Messages from before the MQTT connection (DHCP errors, "Ethernet cable not connected") can't reach HA, so they only appear on serial (`make monitor`, 115200 baud). The sensor's history also shows gaps as *unavailable* while the board is offline.
-
-## Phase 2: Relay
-
-The relay connects to the same pin. The only setting that depends on the module is its trigger polarity, below.
-
-| Relay module | UNO |
-|---|---|
-| VCC | 5V |
-| GND | GND |
-| IN1 | pin 5 |
-
-- Leave the VCC–JD_VCC jumper on.
-- This build is set up for the module in **low-level trigger** mode (`OUTPUT_ACTIVE LOW`, `OUTPUT_IDLE HIGH` in `config.h`). If you switch the module to high-level trigger, swap those two values.
-- Wire the gate opener's push-button input to relay 1 **COM** and **NO**.
 
 ## Reboot safety
 
@@ -112,4 +101,4 @@ mosquitto_pub -h <broker-ip> -u gate -P <password> -t 'aha/<mac>/gate_trigger/cm
 ## Files
 
 - `gate-controller/`: main sketch (`config.h` holds all settings)
-- `gate-test/`: original standalone blink test (`make compile PROJECT_NAME=gate-test`)
+- `gate-test/`: original standalone pin toggle test, no networking (`make compile PROJECT_NAME=gate-test`)

@@ -24,9 +24,8 @@ static byte mac[] = {0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0x01};
 // Output settings
 // ---------------------------------------------------------------------------
 
-// Relay module IN1 is on pin 5.
-// Note: the on-board LED (pin 13) can't be used because the Ethernet shield
-// uses pin 13 as the SPI clock.
+// Relay module IN1 is on pin 5. Pins 4, 10, 11, 12 and 13 are used by the
+// Ethernet shield, so don't pick one of those.
 #define OUTPUT_PIN 5
 
 // Level that engages the output. This relay module is wired/jumpered as
