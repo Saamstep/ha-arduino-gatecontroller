@@ -1,0 +1,8 @@
+# Local settings with credentials — copy example.config.h to config.h
+gate-controller/config.h
+
+# Build output
+build/
+
+# macOS
+.DS_Store
