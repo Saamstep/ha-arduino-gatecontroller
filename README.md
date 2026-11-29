@@ -75,10 +75,12 @@ The relay connects to the same pin. The only setting that depends on the module 
 
 ## Reboot safety
 
-A power cut, reset or firmware upload must never move the gate. Two things can cause that, and both are covered:
+A power cut, reset or firmware upload must never move the gate. These are the ways that could happen, and how each is covered:
 
 1. **Relay polarity and the reset window (hardware).** From reset until `setup()` runs (about 1 s while the bootloader waits during an upload), pin 5 isn't driven. The module is in low-level trigger mode, so an undriven input reads as *off*. The sketch then drives the pin HIGH (off) right away. Using the wrong polarity (`OUTPUT_IDLE LOW` on this module) is what made the relay cycle on every reset. **Don't add a pull-down resistor:** it would switch the relay on during reset. If you ever see a click during reset, add a 10 kΩ pull-*up* from pin 5 to 5V.
 2. **Stale MQTT command (software).** The library treats *any* message on the button's command topic as a press. A retained message on `aha/<mac>/gate_trigger/cmd_t` would replay on every reconnect. The sketch now ignores presses for `STARTUP_IGNORE_MS` (3 s) after each MQTT connect.
+
+3. **Frozen firmware (watchdog).** If `loop()` stops running for 8 seconds, the hardware watchdog resets the board. A reset releases pin 5, so a hang in the middle of a pulse can't hold the gate contact closed. The longest blocking calls are kept inside that window: DHCP renewal is capped at about 6 s in the sketch, and `make compile` sets the MQTT reply timeout to 4 s with `-DMQTT_SOCKET_TIMEOUT=4`. If you build in the Arduino IDE instead, that flag isn't applied. A broker that accepts the connection but never replies could then cause a reset. That's safe, it just restarts the board.
 
 To tell which one you're seeing, watch `make monitor` while you reset the board:
 

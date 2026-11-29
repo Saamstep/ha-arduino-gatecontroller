@@ -2,12 +2,29 @@
 // Exposes a single "Gate" button to Home Assistant over MQTT (auto-discovery).
 // Pressing it drives OUTPUT_PIN to OUTPUT_ACTIVE for PULSE_MS, then back to idle.
 
+#include <avr/wdt.h>
 #include <SPI.h>
 #include <Ethernet.h>
 #include <ArduinoHA.h>
 #include "config.h"
 
 #define SD_CS_PIN 4   // SD card slot on the Ethernet shield; kept deselected
+
+// DHCP timeouts (ms). Defaults are 60 s / 4 s; these are kept short so a
+// blocking lease renewal inside Ethernet.maintain() finishes well within the
+// 8 s watchdog window.
+#define DHCP_TIMEOUT_MS          4000UL
+#define DHCP_RESPONSE_TIMEOUT_MS 2000UL
+
+// After a watchdog reset the AVR keeps the watchdog running at its shortest
+// timeout, so it must be switched off before setup() — this runs during
+// startup, before the Arduino core init. Optiboot (the Uno R3 bootloader)
+// also does this, but this guards against other bootloaders.
+void disableWatchdogEarly() __attribute__((naked, used, section(".init3")));
+void disableWatchdogEarly() {
+    MCUSR = 0;
+    wdt_disable();
+}
 
 EthernetClient client;
 HADevice device(mac, sizeof(mac));
@@ -64,8 +81,9 @@ void setup() {
     Serial.begin(115200);
     Serial.println(F("Gate controller starting"));
 
-    // DHCP; retry until the network comes up
-    while (Ethernet.begin(mac) == 0) {
+    // DHCP; retry until the network comes up. The watchdog isn't running yet,
+    // which is fine: the output is idle and no press can arrive before MQTT.
+    while (Ethernet.begin(mac, DHCP_TIMEOUT_MS, DHCP_RESPONSE_TIMEOUT_MS) == 0) {
         if (Ethernet.hardwareStatus() == EthernetNoHardware) {
             Serial.println(F("Ethernet shield not found"));
         } else if (Ethernet.linkStatus() == LinkOFF) {
@@ -93,9 +111,15 @@ void setup() {
     mqtt.onConnected(onMqttConnected);
     mqtt.onDisconnected(onMqttDisconnected);
     mqtt.begin(BROKER_ADDR, BROKER_PORT, MQTT_USERNAME, MQTT_PASSWORD);
+
+    // Watchdog: if loop() stops running for 8 s (firmware hang, stuck network
+    // call), the board resets. A reset releases pin 5, so the relay turns off
+    // instead of holding the gate contact closed.
+    wdt_enable(WDTO_8S);
 }
 
 void loop() {
+    wdt_reset();
     Ethernet.maintain();
     mqtt.loop();
 
